@@ -223,6 +223,7 @@ td:nth-child(4){min-width:180px}
    <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tabItens" aria-selected="true">Itens vendidos</button>
     <button type="button" role="tab" id="tabProd" aria-selected="false">Resumo por produto</button>
+    <button type="button" role="tab" id="tabEst" aria-selected="false">Estoque</button>
    </div>
    <div class="acts">
     <button type="button" class="ghost" id="limpar">Limpar filtros</button>
@@ -304,7 +305,7 @@ const fmtD=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
-let EU=null,TOKEN=null,VERSAO='',FALTAM=[];
+let EU=null,TOKEN=null,VERSAO='',FALTAM=[],ESTOQUE=[],ESTOQUE_EM='',ESTOQUE_ERRO='';
 try{TOKEN=localStorage.getItem('vq_token')||null}catch(e){}
 const orders=new Map();
 let cfg={inicio:INICIO_PADRAO};
@@ -337,7 +338,7 @@ function aplicar(d){
     if(d.erroSync){setSt('Erro na última busca no Bling','err');showMsg(d.erroSync)}
     else setSt(d.ultima?'Atualizado em '+quando(d.ultima):'Aguardando a primeira busca no Bling');
   }
-  FALTAM=d.faltam||[];
+  FALTAM=d.faltam||[];ESTOQUE=d.estoque||[];ESTOQUE_EM=d.estoqueEm||'';ESTOQUE_ERRO=d.estoqueErro||'';
   if(FALTAM.length&&!d.erroSync)showMsg('Ainda baixando o histórico do Bling: faltam '+FALTAM.map(ym=>MESES[+ym.slice(5)]+'/'+ym.slice(2,4)).join(', ')+'. Esses meses aparecem vazios até chegarem. Clique em “Atualizar agora” para acelerar, ou espere: o servidor continua sozinho.');
   else if(!d.erroSync&&!syncing)showMsg('');
   render();
@@ -442,12 +443,22 @@ function porProduto(rows){
 }
 
 const COLS_I=[['data','Data'],['hora','Hora'],['numero','Pedido','n'],['produto','Produto'],['grupo','Grupo'],['qtd','Qtd','n'],['preco','Preço un.','n'],['total','Total item','n'],['pag','Pagamento'],['venda','Venda / nota fiscal'],['tipo','Loja / entrega'],['prevData','Previsão entrega'],['prevHora','Horário entrega'],['cliente','Cliente'],['sit','Situação'],['obs','Observações']];
+const COLS_E=[['produto','Produto'],['grupo','Grupo'],['saldo','Em estoque','n'],['vendido','Vendido no período','n'],['preco','Preço','n'],['valor','Valor em estoque','n']];
+function estoqueRows(){
+  const f=filtros(),q=f.q;
+  const vend=new Map();for(const r of linhas(pedidosFiltrados()))if(!r.cx)vend.set(r.key,(vend.get(r.key)||0)+r.qtd);
+  return ESTOQUE.map(e=>{const it={pid:e.id,p:e.nome,v:e.preco};const g=grupoOf(it);
+    return {produto:e.nome,grupo:g,key:catKey(it),saldo:e.saldo,vendido:Math.round((vend.get(catKey(it))||0)*100)/100,preco:e.preco,valor:Math.round(Math.max(0,e.saldo)*e.preco*100)/100}})
+   .filter(r=>grupoOk(r.grupo,f.grupo)&&(!q||r.produto.toLowerCase().includes(q)));
+}
 const COLS_P=[['produto','Produto'],['grupo','Grupo (pode trocar)'],['qtd','Unidades','n'],['total','Faturamento','n'],['pedidos','Pedidos','n'],['medio','Preço médio','n']];
 
 function cell(k,r){
   const v=r[k];
   if(k==='data'||k==='prevData')return '<td class="nw">'+esc(fmtD(v))+'</td>';
-  if(k==='preco'||k==='total'||k==='medio')return '<td class="n">'+esc(brl.format(v))+'</td>';
+  if(k==='saldo')return '<td class="n"'+(v<=0?' style="color:var(--tom);font-weight:700"':'')+'>'+esc(num.format(v))+'</td>';
+  if(k==='vendido')return '<td class="n">'+esc(num.format(v))+'</td>';
+  if(k==='preco'||k==='total'||k==='medio'||k==='valor')return '<td class="n">'+esc(brl.format(v))+'</td>';
   if(k==='qtd')return '<td class="n">'+esc(num.format(v))+(r.un&&view==='prod'?' <small>'+esc(r.un)+'</small>':'')+'</td>';
   if(k==='numero'||k==='pedidos')return '<td class="n">'+esc(v)+'</td>';
   if(k==='tipo')return '<td><span class="tag t-'+esc(v)+'">'+esc(v)+'</span></td>';
@@ -532,14 +543,15 @@ function render(){
   const want='<option value="">Todas</option>'+nomes.map(n=>'<option>'+esc(n)+'</option>').join('');
   if(sel.dataset.h!==want){sel.innerHTML=want;sel.dataset.h=want;sel.value=cur}
   // tabela
-  const cols=view==='itens'?COLS_I:COLS_P;
-  let data=view==='itens'?rows:prods;
-  if(!cols.some(c=>c[0]===sortK)){sortK=view==='itens'?'data':'qtd';sortDir=-1}
+  const cols=view==='itens'?COLS_I:view==='prod'?COLS_P:COLS_E;
+  let data=view==='itens'?rows:view==='prod'?prods:estoqueRows();
+  if(!cols.some(c=>c[0]===sortK)){sortK=view==='itens'?'data':view==='prod'?'qtd':'produto';sortDir=view==='estoque'?1:-1}
   data=sortRows(data.slice());
   const pages=Math.max(1,Math.ceil(data.length/PG));if(page>=pages)page=pages-1;
   const slice=data.slice(page*PG,page*PG+PG);
   $('tb').tHead.innerHTML='<tr>'+cols.map(c=>'<th data-sort="'+c[0]+'" class="'+(c[2]||'')+(sortK===c[0]?(sortDir>0?' asc':' desc'):'')+'" scope="col">'+c[1]+'</th>').join('')+'</tr>';
-  $('tb').tBodies[0].innerHTML=slice.length?slice.map(r=>'<tr'+(r.cx?' class="cx"':'')+'>'+cols.map(c=>cell(c[0],r)).join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'" class="empty">'+(orders.size?'Nada encontrado com estes filtros.':(syncing?'Buscando pedidos no Bling…':'Ainda não há pedidos salvos. Clique em “Atualizar agora”.'))+'</td></tr>';
+  $('tb').tBodies[0].innerHTML=slice.length?slice.map(r=>'<tr'+(r.cx?' class="cx"':'')+'>'+cols.map(c=>cell(c[0],r)).join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'" class="empty">'+(view==='estoque'?(ESTOQUE_ERRO?esc(ESTOQUE_ERRO):'Estoque ainda não carregado. Clique em “Atualizar agora”.'):orders.size?'Nada encontrado com estes filtros.':(syncing?'Buscando pedidos no Bling…':'Ainda não há pedidos salvos. Clique em “Atualizar agora”.'))+'</td></tr>';
+  if(view==='estoque'&&ESTOQUE_EM&&!ESTOQUE_ERRO){$('pager').innerHTML='<span>Saldo do Bling em '+esc(quando(ESTOQUE_EM))+' (saldo virtual: físico menos o reservado em pedidos em aberto). '+data.length+' produto(s).</span>'}else
   $('pager').innerHTML=data.length>PG?'<span>'+(page*PG+1)+'–'+Math.min(data.length,page*PG+PG)+' de '+data.length+'</span><button type="button" class="ghost" id="pPrev"'+(page?'':' disabled')+'>Anterior</button><button type="button" class="ghost" id="pNext"'+(page<pages-1?'':' disabled')+'>Próxima</button>':(data.length?'<span>'+data.length+' linha(s)</span>':'');
 }
 
@@ -548,7 +560,8 @@ function exportRows(){
   const rows=sortRows(linhas(pedidosFiltrados()));
   const itens=rows.map(r=>({'Data':fmtD(r.data),'Hora':r.hora,'Pedido':r.numero,'Produto':r.produto,'Grupo':r.grupo,'Quantidade':r.qtd,'Unidade':r.un,'Preço unitário':r.preco,'Total item':r.total,'Forma de pagamento':r.pag,'Venda confirmada':(r.conf==='nota'||r.conf==='dinheiro')?'Sim':'Não','Nota fiscal / situação':r.venda,'Loja / entrega':r.tipo,'Previsão entrega':fmtD(r.prevData),'Horário entrega':r.prevHora,'Cliente':r.cliente,'Situação':r.sit,'Observações':r.obs}));
   const prods=porProduto(rows).sort((a,b)=>b.qtd-a.qtd).map(p=>({'Produto':p.produto,'Grupo':p.grupo,'Unidade':p.un,'Unidades vendidas':p.qtd,'Faturamento':p.total,'Pedidos':p.pedidos,'Preço médio':p.medio}));
-  return {itens,prods};
+  const est=sortRows(estoqueRows()).map(e=>({'Produto':e.produto,'Grupo':e.grupo,'Em estoque':e.saldo,'Vendido no período':e.vendido,'Preço':e.preco,'Valor em estoque':e.valor}));
+  return {itens,prods,est};
 }
 function stamp(){const f=filtros();return (f.de||cfg.inicio)+'_a_'+(f.ate||hoje())}
 function save(name,data,btn){
@@ -558,29 +571,30 @@ function save(name,data,btn){
 }
 $('xlsx').addEventListener('click',()=>{
   if(!window.XLSX){showMsg('A biblioteca do Excel não carregou. Use "Baixar CSV".');return}
-  const {itens,prods}=exportRows();
+  const {itens,prods,est}=exportRows();
   const wb=XLSX.utils.book_new();
   const s1=XLSX.utils.json_to_sheet(itens);s1['!autofilter']={ref:s1['!ref']||'A1'};s1['!cols']=[10,6,8,40,20,10,8,12,12,18,10,24,12,14,12,24,12,50].map(w=>({wch:w}));
   const s2=XLSX.utils.json_to_sheet(prods);s2['!autofilter']={ref:s2['!ref']||'A1'};s2['!cols']=[40,20,8,16,14,10,12].map(w=>({wch:w}));
   XLSX.utils.book_append_sheet(wb,s1,'Itens vendidos');XLSX.utils.book_append_sheet(wb,s2,'Resumo por produto');
+  if(est.length){const s3=XLSX.utils.json_to_sheet(est);s3['!autofilter']={ref:s3['!ref']||'A1'};s3['!cols']=[40,20,12,16,12,16].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,s3,'Estoque')}
   const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
   save('vendas_quituteria_'+stamp()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),$('xlsx'));
 });
 $('csv').addEventListener('click',()=>{
-  const {itens,prods}=exportRows();const data=view==='itens'?itens:prods;
+  const {itens,prods,est}=exportRows();const data=view==='itens'?itens:view==='prod'?prods:est;
   if(!data.length){showMsg('Nada para exportar com estes filtros.');return}
   const h=Object.keys(data[0]);
   const q=v=>{if(typeof v==='number')return String(v).replace('.',',');v=String(v??'');return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const txt='﻿'+[h.join(';'),...data.map(r=>h.map(k=>q(r[k])).join(';'))].join('\r\n');
-  save('vendas_quituteria_'+(view==='itens'?'itens':'produtos')+'_'+stamp()+'.csv',txt,$('csv'));
+  save('vendas_quituteria_'+(view==='itens'?'itens':view==='prod'?'produtos':'estoque')+'_'+stamp()+'.csv',txt,$('csv'));
 });
 
 /* ---------- eventos ---------- */
 for(const id of ['fAno','fMes','fDia','fGrupo','fDe','fAte','fPag','fTipo','fSit'])$(id).addEventListener('change',()=>{page=0;render()});
 let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>{page=0;render()},200)});
 $('limpar').addEventListener('click',()=>{$('fAno').value='';$('fMes').value='';$('fDia').value='';$('fGrupo').value='';wds.clear();for(const b of $('wds').querySelectorAll('button'))b.setAttribute('aria-pressed','false');$('fDe').value='';$('fAte').value='';$('fQ').value='';$('fPag').value='';$('fTipo').value='';$('fSit').value='ok';page=0;render()});
-function setView(v){view=v;page=0;$('tabItens').setAttribute('aria-selected',v==='itens');$('tabProd').setAttribute('aria-selected',v==='prod');sortK=v==='itens'?'data':'qtd';sortDir=-1;render()}
-$('tabItens').addEventListener('click',()=>setView('itens'));$('tabProd').addEventListener('click',()=>setView('prod'));
+function setView(v){view=v;page=0;$('tabItens').setAttribute('aria-selected',v==='itens');$('tabProd').setAttribute('aria-selected',v==='prod');$('tabEst').setAttribute('aria-selected',v==='estoque');sortK=v==='itens'?'data':v==='prod'?'qtd':'produto';sortDir=v==='estoque'?1:-1;render()}
+$('tabItens').addEventListener('click',()=>setView('itens'));$('tabProd').addEventListener('click',()=>setView('prod'));$('tabEst').addEventListener('click',()=>setView('estoque'));
 $('tb').addEventListener('click',e=>{const th=e.target.closest('th[data-sort]');if(!th)return;const k=th.dataset.sort;if(sortK===k)sortDir=-sortDir;else{sortK=k;sortDir=(k==='produto'||k==='cliente'||k==='pag'||k==='tipo'||k==='sit')?1:-1}render()});
 $('pager').addEventListener('click',e=>{if(e.target.id==='pPrev'&&page>0){page--;render()}if(e.target.id==='pNext'){page++;render()}});
 $('sync').addEventListener('click',()=>sync(false));

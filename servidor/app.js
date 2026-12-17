@@ -11,7 +11,8 @@ var TABELAS_V = {
   pessoas: ['id', 'nome', 'senha_hash', 'master', 'ativo', 'criado_em'],
   sessoes: ['token_hash', 'pessoa_id', 'expira'],
   config: ['id', 'valor'],
-  log: ['quando', 'quem', 'acao']
+  log: ['quando', 'quem', 'acao'],
+  estoque: ['id', 'nome', 'codigo', 'preco', 'saldo', 'situacao']
 };
 var FISCAL_V = { 1: 'Dinheiro', 2: 'Cheque', 3: 'Cartão de crédito', 4: 'Cartão de débito', 5: 'Crédito loja', 10: 'Vale alimentação',
   11: 'Vale refeição', 12: 'Vale presente', 13: 'Vale combustível', 15: 'Boleto', 16: 'Depósito', 17: 'PIX', 18: 'Transferência',
@@ -128,6 +129,9 @@ var ACOES_V = {
     out.inicio = cfg.inicio || VENDAS_INICIO_PADRAO;
     out.ultima = cfg.ultima || '';
     out.erroSync = cfg.erro_sync || '';
+    out.estoque = db.all('estoque').map(function (x) { return { id: x.id, nome: x.nome, codigo: x.codigo, preco: +x.preco || 0, saldo: +x.saldo || 0 }; });
+    out.estoqueEm = cfg.estoque_em || '';
+    out.estoqueErro = cfg.estoque_erro || '';
     var feitosC = jsonV_(cfg.sync_meses, {});
     out.faltam = mesesV_(out.inicio, hojeV_()).filter(function (m) { return !feitosC[m[2]]; }).map(function (m) { return m[2]; });
     if (out.faltam.length) garantirGatilho_();
@@ -347,6 +351,7 @@ function sincronizarLote_(limiteMs, quem, tudo) {
     if (!cfg.formas_em || cfg.formas_em < addDiasV_(fim, -1)) {
       try { formas = carregarFormas_(formas, ini, fim); setConfigV_(db, 'formas', JSON.stringify(formas)); setConfigV_(db, 'formas_em', fim); } catch (e) {}
     }
+    if (!cfg.estoque_em || cfg.estoque_em < new Date(Date.now() - 10 * 60000).toISOString()) atualizarEstoque_(db);
     var pedidos = {};
     db.all('pedidos').forEach(function (x) { try { pedidos[x.id] = JSON.parse(x.json); } catch (e) {} });
     var curYm = fim.slice(0, 7), prevYm = addDiasV_(fim.slice(0, 7) + '-01', -1).slice(0, 7);
@@ -404,6 +409,27 @@ function sincronizarLote_(limiteMs, quem, tudo) {
     try { setConfigV_(db, 'erro_sync', (e && e.message) || String(e)); tocarVersao_(db); } catch (x) {}
     throw e;
   } finally { lock.releaseLock(); }
+}
+
+// Saldo em estoque de todos os produtos ativos (saldo virtual: físico menos o reservado em pedidos em aberto).
+function atualizarEstoque_(db) {
+  try {
+    var ps = listarTodos_('/produtos', { criterio: 2 });
+    var linhas = ps.filter(function (p) { return p.formato !== 'V' || true; }).map(function (p) {
+      return [String(p.id), (p.nome || '').trim(), p.codigo || '', String(+p.preco || 0), String(+(p.estoque && p.estoque.saldoVirtualTotal) || 0), p.situacao || ''];
+    });
+    var sh = abaV_(SpreadsheetApp.getActiveSpreadsheet(), 'estoque'), n = sh.getLastRow(), cols = TABELAS_V.estoque.length;
+    if (n > 1) sh.getRange(2, 1, n - 1, cols).clearContent();
+    if (linhas.length) { var rg = sh.getRange(2, 1, linhas.length, cols); rg.setNumberFormat('@'); rg.setValues(linhas); }
+    db.esquecer('estoque');
+    setConfigV_(db, 'estoque_em', new Date().toISOString());
+    setConfigV_(db, 'estoque_erro', '');
+  } catch (e) {
+    var m = (e && e.message) || String(e);
+    if (/ 403 /.test(m)) m = 'O aplicativo do Bling ainda não tem permissão para ler produtos/estoque. Inclua os escopos de Produtos e Estoques no aplicativo do Bling e clique de novo em "Conectar ao Bling".';
+    setConfigV_(db, 'estoque_erro', m);
+    setConfigV_(db, 'estoque_em', new Date().toISOString());
+  }
 }
 
 function carregarFormas_(formas, ini, fim) {
