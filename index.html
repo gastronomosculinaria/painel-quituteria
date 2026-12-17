@@ -613,21 +613,72 @@ function save(name,data,btn){
     const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
   catch(e){showMsg('Não foi possível baixar o arquivo.')}
 }
+/* ---------- Excel organizado por grupo e subgrupo, com título e data de emissão ---------- */
+function emissao(){const d=new Date();return {txt:pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' às '+pad(d.getHours())+':'+pad(d.getMinutes()),arq:d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+'h'+pad(d.getMinutes())}}
+function filtrosTxt(estoque){
+  const f=filtros(),p=[];
+  if(!estoque)p.push('Período:'+descPeriodo(f).replace(/^ · /,' ').replace(/^ desde/,' desde'));
+  p.push('Grupo: '+(f.grupo==='*'?'todos, com Brasil Tropical':f.grupo||'todos, sem Brasil Tropical'));
+  if(f.sub)p.push('Subgrupo: '+f.sub);
+  if(!estoque){if(f.pag)p.push('Pagamento: '+f.pag);if(f.tipo)p.push('Loja/entrega: '+f.tipo);
+    p.push('Vendas: '+$('fSit').options[$('fSit').selectedIndex].text)}
+  if(estoque){if($('ePac').value)p.push('Pacote: '+$('ePac').value);if($('eSaldo').value)p.push('Saldo: '+$('eSaldo').options[$('eSaldo').selectedIndex].text)}
+  if(f.q)p.push('Busca: '+f.q);
+  return p.join(' · ');
+}
+const ordG=g=>{const i=GRUPOS.indexOf(g);return i<0?99:i},ordS=s=>{const i=SUBGRUPOS.indexOf(s);return i<0?99:i};
+// cols: [chave, título, largura, tipo('brl'|'num'|''), soma?]
+function folhaAgrupada(titulo,em,ftxt,cols,linhasObj,desempate){
+  const L=linhasObj.slice().sort((a,b)=>ordG(a.Grupo)-ordG(b.Grupo)||String(a.Grupo).localeCompare(b.Grupo)||ordS(a.Subgrupo)-ordS(b.Subgrupo)||String(a.Subgrupo).localeCompare(b.Subgrupo)||desempate(a,b));
+  const aoa=[[titulo],['Emitido em '+em+(EU?' por '+EU.nome:'')],[ftxt],[],cols.map(c=>c[1])];
+  const tipos={};const marca=[];// linhas de grupo/subtotal
+  const soma=rs=>cols.map(c=>c[4]?Math.round(rs.reduce((s,r)=>s+(+r[c[0]]||0),0)*100)/100:'');
+  const linhaTotal=(rot,rs,nivel)=>{const v=soma(rs);v[0]=rot;aoa.push(v);marca.push([aoa.length-1,nivel])};
+  const grupos=[...new Set(L.map(r=>r.Grupo))];
+  for(const g of grupos){
+    const rg=L.filter(r=>r.Grupo===g);
+    aoa.push([String(g||'Sem grupo').toUpperCase()]);marca.push([aoa.length-1,'g']);
+    const subs=[...new Set(rg.map(r=>r.Subgrupo||''))];
+    for(const s of subs){
+      const rs=rg.filter(r=>(r.Subgrupo||'')===s);
+      if(s){aoa.push(['   '+s]);marca.push([aoa.length-1,'s'])}
+      for(const r of rs)aoa.push(cols.map(c=>r[c[0]]??''));
+      if(s&&subs.length>1)linhaTotal('   Subtotal '+s,rs,'st');
+    }
+    linhaTotal('Total '+(g||'sem grupo'),rg,'gt');
+    aoa.push([]);
+  }
+  linhaTotal('TOTAL GERAL',L,'tt');
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols']=cols.map(c=>({wch:c[2]}));
+  ws['!merges']=[0,1,2].map(r=>({s:{r,c:0},e:{r,c:Math.min(cols.length-1,7)}}));
+  // formatos de número
+  for(let r=5;r<aoa.length;r++)cols.forEach((c,j)=>{const ref=XLSX.utils.encode_cell({r,c:j}),cell=ws[ref];if(cell&&cell.t==='n'){if(c[3]==='brl')cell.z='"R$" #,##0.00';else if(c[3]==='num')cell.z='#,##0.##'}});
+  return ws;
+}
+const ord=(k,d)=>(a,b)=>((a[k]>b[k])-(a[k]<b[k]))*(d||1);
 $('xlsx').addEventListener('click',()=>{
   if(!window.XLSX){showMsg('A biblioteca do Excel não carregou. Use "Baixar CSV".');return}
-  const {itens,prods,est}=exportRows();
-  const wb=XLSX.utils.book_new();
+  const em=emissao(),wb=XLSX.utils.book_new();
+  const rows=linhas(pedidosFiltrados()).filter(r=>!r.cx||filtros().sit==='cx');
+  const est=estoqueRows();
+  const COL_EST=[['Produto','Produto',44],['Grupo','Grupo',14],['Subgrupo','Subgrupo',20],['Pacote','Pacote',10],['Em estoque','Em estoque',11,'num',1],['Unidades','Unidades',10,'num',1],['Vendido no período','Vendido no período',12,'num',1],['Preço','Preço',11,'brl'],['Valor em estoque','Valor em estoque',15,'brl',1]];
+  const estObj=est.map(e=>({'Produto':e.produto,'Grupo':e.grupo,'Subgrupo':e.sub,'Pacote':e.pacote,'Em estoque':e.saldo,'Unidades':e.unidades,'Vendido no período':e.vendido,'Preço':e.preco,'Valor em estoque':e.valor}));
   if(view==='estoque'){
     if(!est.length){showMsg('Nada para exportar com estes filtros.');return}
-    const s3=XLSX.utils.json_to_sheet(est);s3['!autofilter']={ref:s3['!ref']||'A1'};s3['!cols']=[40,20,12,12,12,16,12,16].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,s3,'Estoque');
-    save('estoque_quituteria_'+hoje()+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),$('xlsx'));return;
+    XLSX.utils.book_append_sheet(wb,folhaAgrupada('Quituteria · Estoque',em.txt,filtrosTxt(true),COL_EST,estObj,ord('Produto')),'Estoque');
+    save('Estoque Quituteria '+em.arq+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),$('xlsx'));return;
   }
-  const s1=XLSX.utils.json_to_sheet(itens);s1['!autofilter']={ref:s1['!ref']||'A1'};s1['!cols']=[10,6,8,40,20,10,8,12,12,18,10,24,12,14,12,24,12,50].map(w=>({wch:w}));
-  const s2=XLSX.utils.json_to_sheet(prods);s2['!autofilter']={ref:s2['!ref']||'A1'};s2['!cols']=[40,20,8,16,14,10,12].map(w=>({wch:w}));
-  XLSX.utils.book_append_sheet(wb,s1,'Itens vendidos');XLSX.utils.book_append_sheet(wb,s2,'Resumo por produto');
-  if(est.length){const s3=XLSX.utils.json_to_sheet(est);s3['!autofilter']={ref:s3['!ref']||'A1'};s3['!cols']=[40,20,12,16,12,16].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,s3,'Estoque')}
-  const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
-  save('vendas_quituteria_'+stamp()+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),$('xlsx'));
+  if(!rows.length){showMsg('Nada para exportar com estes filtros.');return}
+  const prods=porProduto(rows).map(p=>({'Produto':p.produto,'Grupo':p.grupo,'Subgrupo':p.sub,'Unidade':p.un,'Unidades vendidas':p.qtd,'Faturamento':p.total,'Pedidos':p.pedidos,'Preço médio':p.medio}));
+  const COL_P=[['Produto','Produto',44],['Grupo','Grupo',14],['Subgrupo','Subgrupo',20],['Unidade','Un.',6],['Unidades vendidas','Unidades vendidas',12,'num',1],['Faturamento','Faturamento',14,'brl',1],['Pedidos','Pedidos',9,'num'],['Preço médio','Preço médio',12,'brl']];
+  const itens=rows.map(r=>({'Data':fmtD(r.data),'_d':r.data+(r.hora||''),'Hora':r.hora,'Pedido':r.numero,'Produto':r.produto,'Grupo':r.grupo,'Subgrupo':r.sub,'Quantidade':r.qtd,'Unidade':r.un,'Preço unitário':r.preco,'Total item':r.total,'Forma de pagamento':r.pag,'Venda / nota fiscal':r.venda,'Loja / entrega':r.tipo,'Previsão entrega':fmtD(r.prevData),'Horário entrega':r.prevHora,'Cliente':r.cliente,'Situação':r.sit,'Observações':r.obs}));
+  const COL_I=[['Data','Data',11],['Hora','Hora',6],['Pedido','Pedido',8],['Produto','Produto',40],['Grupo','Grupo',14],['Subgrupo','Subgrupo',20],['Quantidade','Qtd',7,'num',1],['Unidade','Un.',5],['Preço unitário','Preço un.',11,'brl'],['Total item','Total item',12,'brl',1],['Forma de pagamento','Pagamento',16],['Venda / nota fiscal','Venda / nota fiscal',22],['Loja / entrega','Loja / entrega',12],['Previsão entrega','Previsão entrega',12],['Horário entrega','Horário entrega',10],['Cliente','Cliente',24],['Situação','Situação',12],['Observações','Observações',50]];
+  const ft=filtrosTxt(false);
+  XLSX.utils.book_append_sheet(wb,folhaAgrupada('Quituteria · Resumo de vendas por produto',em.txt,ft,COL_P,prods,ord('Unidades vendidas',-1)),'Resumo por produto');
+  XLSX.utils.book_append_sheet(wb,folhaAgrupada('Quituteria · Itens vendidos',em.txt,ft,COL_I,itens,ord('_d')),'Itens vendidos');
+  if(est.length)XLSX.utils.book_append_sheet(wb,folhaAgrupada('Quituteria · Estoque',em.txt,filtrosTxt(true),COL_EST,estObj,ord('Produto')),'Estoque');
+  save('Vendas Quituteria '+em.arq+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),$('xlsx'));
 });
 $('csv').addEventListener('click',()=>{
   const {itens,prods,est}=exportRows();const data=view==='itens'?itens:view==='prod'?prods:est;
@@ -635,7 +686,7 @@ $('csv').addEventListener('click',()=>{
   const h=Object.keys(data[0]);
   const q=v=>{if(typeof v==='number')return String(v).replace('.',',');v=String(v??'');return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const txt='﻿'+[h.join(';'),...data.map(r=>h.map(k=>q(r[k])).join(';'))].join('\r\n');
-  save((view==='estoque'?'estoque_quituteria_'+hoje():'vendas_quituteria_'+(view==='itens'?'itens':'produtos')+'_'+stamp())+'.csv',txt,$('csv'));
+  save((view==='estoque'?'Estoque Quituteria ':view==='itens'?'Itens vendidos Quituteria ':'Resumo por produto Quituteria ')+emissao().arq+'.csv',txt,$('csv'));
 });
 
 /* ---------- eventos ---------- */
