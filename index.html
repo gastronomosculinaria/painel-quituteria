@@ -123,7 +123,7 @@ details summary{cursor:pointer;min-height:32px}
 .bstatus{padding:10px 14px;border-radius:10px;background:var(--soft);color:var(--ink)}
 .bstatus b{color:var(--tom)}
 .bstatus.ok b{color:#2f7a2a}
-#fSubBox[hidden],#estFiltros[hidden]{display:none}
+#fSubBox[hidden],#eSubBox[hidden],#estFiltros[hidden]{display:none}
 [data-master]{display:none}
 body.master [data-master]{display:block}
 body.master span[data-master],body.master button[data-master]{display:inline-flex}
@@ -222,6 +222,8 @@ td:nth-child(4){min-width:180px}
   </div>
   <div class="wds" id="wds" role="group" aria-label="Dias da semana"><span>Dias da semana:</span></div>
   <div class="filters" id="estFiltros" hidden style="margin-top:10px">
+   <label>Grupo<select id="eGrupo"><option value="">Todos, sem Brasil Tropical</option><option>Congelados</option><option>Cafeteria</option><option>Eventos / por unidade</option><option>Brasil Tropical</option><option>A classificar</option><option value="*">Tudo, com Brasil Tropical</option></select></label>
+   <label id="eSubBox" hidden><span id="eSubLab">Subgrupo</span><select id="eSub"><option value="">Todos</option></select></label>
    <label>Pacote (unidades)<select id="ePac"><option value="">Todos</option></select></label>
    <label>Saldo<select id="eSaldo"><option value="">Todos</option><option value="pos">Com estoque</option><option value="zero">Zerado ou negativo</option></select></label>
    <label>Ordenar por<select id="eOrd"><option value="produto">Nome do produto</option><option value="grupo">Grupo</option><option value="pacote">Pacote</option><option value="saldo">Menor estoque</option><option value="vendido">Mais vendido</option></select></label>
@@ -504,6 +506,10 @@ function estoqueRows(){
      &&(!$('ePac').value||r.pacote===$('ePac').value)
      &&(!$('eSaldo').value||($('eSaldo').value==='pos'?r.saldo>0:r.saldo<=0)));
 }
+function espelharGrupo(){
+  $('eGrupo').value=$('fGrupo').value;$('eSubBox').hidden=$('fSubBox').hidden;$('eSubLab').textContent=$('fSubLab').textContent;
+  if($('eSub').innerHTML!==$('fSub').innerHTML)$('eSub').innerHTML=$('fSub').innerHTML;$('eSub').value=$('fSub').value;
+}
 function opcoesPacote(){
   const labs=[...new Set(ESTOQUE.map(e=>pacoteDe(e.nome).lab))].sort((a,b)=>(parseInt(a)||9999)-(parseInt(b)||9999)||a.localeCompare(b));
   const sel=$('ePac'),cur=sel.value,w='<option value="">Todos</option>'+labs.map(l=>'<option>'+esc(l)+'</option>').join('');
@@ -604,7 +610,7 @@ function render(){
   const want='<option value="">Todas</option>'+nomes.map(n=>'<option>'+esc(n)+'</option>').join('');
   if(sel.dataset.h!==want){sel.innerHTML=want;sel.dataset.h=want;sel.value=cur}
   // tabela
-  $('estFiltros').hidden=view!=='estoque';if(view==='estoque')opcoesPacote();
+  $('estFiltros').hidden=view!=='estoque';if(view==='estoque'){opcoesPacote();espelharGrupo()}
   const cols=view==='itens'?COLS_I:view==='prod'?COLS_P:COLS_E;
   let data=view==='itens'?rows:view==='prod'?prods:estoqueRows();
   if(!cols.some(c=>c[0]===sortK)){sortK=view==='itens'?'data':view==='prod'?'qtd':'produto';sortDir=view==='estoque'?1:-1}
@@ -716,6 +722,8 @@ let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>
 $('limpar').addEventListener('click',()=>{$('fAno').value='';$('fMes').value='';$('fDia').value='';$('fGrupo').value='';$('fSub').value='';$('fSubBox').hidden=true;wds.clear();for(const b of $('wds').querySelectorAll('button'))b.setAttribute('aria-pressed','false');$('fDe').value='';$('fAte').value='';$('fQ').value='';$('fPag').value='';$('fTipo').value='';$('fSit').value='ok';$('ePac').value='';$('eSaldo').value='';page=0;render()});
 function setView(v){view=v;page=0;$('tabItens').setAttribute('aria-selected',v==='itens');$('tabProd').setAttribute('aria-selected',v==='prod');$('tabEst').setAttribute('aria-selected',v==='estoque');sortK=v==='itens'?'data':v==='prod'?'qtd':'produto';sortDir=v==='estoque'?1:-1;render()}
 $('tabItens').addEventListener('click',()=>setView('itens'));$('tabProd').addEventListener('click',()=>setView('prod'));$('tabEst').addEventListener('click',()=>setView('estoque'));
+$('eGrupo').addEventListener('change',()=>{$('fGrupo').value=$('eGrupo').value;$('fGrupo').dispatchEvent(new Event('change'))});
+$('eSub').addEventListener('change',()=>{$('fSub').value=$('eSub').value;page=0;render()});
 for(const id of ['ePac','eSaldo'])$(id).addEventListener('change',()=>{page=0;render()});
 $('eOrd').addEventListener('change',()=>{sortK=$('eOrd').value;sortDir=(sortK==='vendido')?-1:1;page=0;render()});
 $('tb').addEventListener('click',e=>{const th=e.target.closest('th[data-sort]');if(!th)return;const k=th.dataset.sort;if(sortK===k)sortDir=-sortDir;else{sortK=k;sortDir=(k==='produto'||k==='cliente'||k==='pag'||k==='tipo'||k==='sit')?1:-1}render()});
