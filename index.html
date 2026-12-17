@@ -302,7 +302,7 @@ const fmtD=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
-let EU=null,TOKEN=null,VERSAO='';
+let EU=null,TOKEN=null,VERSAO='',FALTAM=[];
 try{TOKEN=localStorage.getItem('vq_token')||null}catch(e){}
 const orders=new Map();
 let cfg={inicio:INICIO_PADRAO};
@@ -335,6 +335,9 @@ function aplicar(d){
     if(d.erroSync){setSt('Erro na última busca no Bling','err');showMsg(d.erroSync)}
     else setSt(d.ultima?'Atualizado em '+quando(d.ultima):'Aguardando a primeira busca no Bling');
   }
+  FALTAM=d.faltam||[];
+  if(FALTAM.length&&!d.erroSync)showMsg('Ainda baixando o histórico do Bling: faltam '+FALTAM.map(ym=>MESES[+ym.slice(5)]+'/'+ym.slice(2,4)).join(', ')+'. Esses meses aparecem vazios até chegarem. Clique em “Atualizar agora” para acelerar, ou espere: o servidor continua sozinho.');
+  else if(!d.erroSync&&!syncing)showMsg('');
   render();
 }
 async function carregar(silencioso){
@@ -353,7 +356,7 @@ async function sync(tudo){
       if(r.ocupado)await sleep(8000);
       await carregar(true);
       if(!r.pendente)break;
-      if(r.mesesFaltando)setSt('Buscando pedidos no Bling… '+lidos+' lidos, faltam '+r.mesesFaltando+' mês(es)','busy');
+      if(r.mesesFaltando)setSt('Baixando histórico… '+lidos+' pedidos lidos, faltam '+r.mesesFaltando+' mês(es)','busy');
     }
   }catch(e){ok=false;if(e.sair){syncing=false;$('sync').disabled=false;return pedirLogin()}setSt('Sem conexão com o Bling','err');showMsg(e.message)}
   finally{syncing=false;$('sync').disabled=false;VERSAO='';if(ok)await carregar(true)}

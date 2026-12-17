@@ -128,10 +128,14 @@ var ACOES_V = {
     out.inicio = cfg.inicio || VENDAS_INICIO_PADRAO;
     out.ultima = cfg.ultima || '';
     out.erroSync = cfg.erro_sync || '';
+    var feitosC = jsonV_(cfg.sync_meses, {});
+    out.faltam = mesesV_(out.inicio, hojeV_()).filter(function (m) { return !feitosC[m[2]]; }).map(function (m) { return m[2]; });
+    if (out.faltam.length) garantirGatilho_();
     return out;
   },
 
   sincronizar: function (db, p, s) {
+    garantirGatilho_();
     if (!PropertiesService.getScriptProperties().getProperty('BLING_REFRESH')) throw new Error('O Bling ainda não foi conectado. O Master conecta em "Equipe e Bling".');
     return sincronizarLote_(40000, s.nome, !!p.tudo && s.master);
   },
@@ -192,6 +196,16 @@ var ACOES_V = {
     return { url: BLING_OAUTH + 'authorize?response_type=code&client_id=' + encodeURIComponent(id) + '&state=' + state, retorno: urlApp_() };
   }
 };
+
+function garantirGatilho_() {
+  var c = CacheService.getScriptCache();
+  if (c.get('gatilho_ok')) return;
+  try {
+    var ja = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'sincronizar'; });
+    if (!ja) ScriptApp.newTrigger('sincronizar').timeBased().everyMinutes(10).create();
+    c.put('gatilho_ok', '1', 21600);
+  } catch (e) {}
+}
 
 // ---------- sessões e pessoas ----------
 function novaSessao_(db, pes) {
@@ -336,7 +350,12 @@ function sincronizarLote_(limiteMs, quem, tudo) {
     var pedidos = {};
     db.all('pedidos').forEach(function (x) { try { pedidos[x.id] = JSON.parse(x.json); } catch (e) {} });
     var curYm = fim.slice(0, 7), prevYm = addDiasV_(fim.slice(0, 7) + '-01', -1).slice(0, 7);
-    var lista = mesesV_(ini, fim).filter(function (m) { return m[2] === curYm || m[2] === prevYm || !feitos[m[2]]; });
+    var cincoMin = new Date(Date.now() - 5 * 60000).toISOString();
+    var lista = mesesV_(ini, fim).filter(function (m) {
+      var f = feitos[m[2]];
+      if (!f) return true;
+      return (m[2] === curYm || m[2] === prevYm) && (!f.at || f.at < cincoMin);
+    });
     // meses ainda não buscados primeiro, do mais novo para o mais antigo; depois o mês atual e o anterior
     var novosMeses = lista.filter(function (m) { return !feitos[m[2]]; }).reverse(), conferir = lista.filter(function (m) { return feitos[m[2]]; });
     lista = conferir.concat(novosMeses);
