@@ -285,6 +285,8 @@ function grupoAuto(nome,preco){
   const n=(nome||'').trim();
   if(/vol\s*au\s*vent/i.test(n)&&!/festival/i.test(n))return 'Brasil Tropical';
   if(/base de tortinha/i.test(n))return 'Brasil Tropical';
+  if(/past[eé](l|is)\s+de\s+forno/i.test(n))return 'Congelados';
+  if(/cap+uc+ino/i.test(n))return 'Cafeteria';
   const m=n.match(/-\s*(\d+)\s*(fatias)?\s*$/i);
   if(m&&!m[2]&&+m[1]>=5)return 'Congelados';
   if((n.match(/[a-zà-ú]/g)||[]).length<=3)return 'Cafeteria';
