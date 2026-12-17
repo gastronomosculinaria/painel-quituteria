@@ -123,6 +123,7 @@ details summary{cursor:pointer;min-height:32px}
 .bstatus{padding:10px 14px;border-radius:10px;background:var(--soft);color:var(--ink)}
 .bstatus b{color:var(--tom)}
 .bstatus.ok b{color:#2f7a2a}
+#fSubBox[hidden],#estFiltros[hidden]{display:none}
 [data-master]{display:none}
 body.master [data-master]{display:block}
 body.master span[data-master],body.master button[data-master]{display:inline-flex}
@@ -213,6 +214,7 @@ td:nth-child(4){min-width:180px}
    <label>De<input type="date" id="fDe"></label>
    <label>Até<input type="date" id="fAte"></label>
    <label>Grupo de produtos<select id="fGrupo"><option value="">Todos, sem Brasil Tropical</option><option>Congelados</option><option>Cafeteria</option><option>Eventos / por unidade</option><option>Brasil Tropical</option><option>A classificar</option><option value="*">Tudo, com Brasil Tropical</option></select></label>
+   <label id="fSubBox" hidden>Subgrupo (congelados)<select id="fSub"><option value="">Todos os congelados</option><option>Mini Pães</option><option>Mini Croissants</option><option>Mini Bolos</option><option>Mini Pastéis de Forno</option><option>Mini Quiches</option><option>Quiches Individuais</option><option>Folhadinhos</option><option>Empadinhas</option><option>Salgadinhos Especiais</option><option>Joelho de Forno</option><option>Outros congelados</option></select></label>
    <label>Buscar produto, cliente ou nº<input type="search" id="fQ" placeholder="ex.: quiche"></label>
    <label>Forma de pagamento<select id="fPag"><option value="">Todas</option></select></label>
    <label>Loja ou entrega<select id="fTipo"><option value="">Todos</option><option>Loja</option><option>Entrega</option><option>Retirada</option></select></label>
@@ -299,7 +301,26 @@ function grupoAuto(nome,preco){
   if(preco<=5)return 'Eventos / por unidade';
   return 'A classificar';
 }
-const grupoOf=it=>cats[catKey(it)]||grupoAuto(it.p,it.v);
+const SUBGRUPOS=['Mini Pães','Mini Croissants','Mini Bolos','Mini Pastéis de Forno','Mini Quiches','Quiches Individuais','Folhadinhos','Empadinhas','Salgadinhos Especiais','Joelho de Forno','Outros congelados'];
+// subgrupos dos congelados, como no cardápio da Quituteria
+function subgrupoAuto(nome){
+  const n=(nome||'').toLowerCase();
+  if(/croissant/.test(n))return 'Mini Croissants';
+  if(/past[eé](l|is)/.test(n))return 'Mini Pastéis de Forno';
+  if(/mini\s+quiche/.test(n))return 'Mini Quiches';
+  if(/quiche/.test(n))return 'Quiches Individuais';
+  if(/folhad/.test(n))return 'Folhadinhos';
+  if(/empad/.test(n))return 'Empadinhas';
+  if(/joelho/.test(n))return 'Joelho de Forno';
+  if(/coxinha|croquete|kibe|quibe|bolinha de queijo|bolinho de bacalhau/.test(n))return 'Salgadinhos Especiais';
+  if(/\bbolo/.test(n))return 'Mini Bolos';
+  if(/p[ãa]o|p[ãa]es|baguete|brioche|ciabatta|focaccia|australiano|crocante/.test(n))return 'Mini Pães';
+  return 'Outros congelados';
+}
+const grupoBase=it=>cats[catKey(it)]||grupoAuto(it.p,it.v);
+// produto do cardápio de congelados que caiu em "A classificar" vai para Congelados
+const grupoOf=it=>{const g=grupoBase(it);return g==='A classificar'&&!cats[catKey(it)]&&subgrupoAuto(it.p)!=='Outros congelados'?'Congelados':g};
+const subOf=(it,g)=>(g||grupoOf(it))==='Congelados'?subgrupoAuto(it.p):'';
 const $=id=>document.getElementById(id);
 const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const num=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2});
@@ -404,7 +425,7 @@ $('bConectar').addEventListener('click',async()=>{
 });
 
 /* ---------- filtros e linhas ---------- */
-function filtros(){return {ano:$('fAno').value,mes:$('fMes').value,dia:$('fDia').value,grupo:$('fGrupo').value,de:$('fDe').value,ate:$('fAte').value,q:$('fQ').value.trim().toLowerCase(),pag:$('fPag').value,tipo:$('fTipo').value,sit:$('fSit').value}}
+function filtros(){return {ano:$('fAno').value,mes:$('fMes').value,dia:$('fDia').value,grupo:$('fGrupo').value,sub:$('fGrupo').value==='Congelados'?$('fSub').value:'',de:$('fDe').value,ate:$('fAte').value,q:$('fQ').value.trim().toLowerCase(),pag:$('fPag').value,tipo:$('fTipo').value,sit:$('fSit').value}}
 function pagNome(o){return o.formas&&o.formas.length?o.formas.map(f=>formas[f]||('Forma '+f)).join(' + '):''}
 function dataOk(d,f){
   if(f.de&&d<f.de)return false;if(f.ate&&d>f.ate)return false;
@@ -433,8 +454,8 @@ function linhas(peds,fg){
   for(const o of peds){
     const pn=pagNome(o);
     for(const it of (o.itens||[])){
-      const g=grupoOf(it);if(!grupoOk(g,fg))continue;
-      const r={data:o.data,hora:o.hora,numero:o.numero,produto:it.p,grupo:g,key:catKey(it),qtd:it.q,un:it.u,preco:it.v,total:Math.round((it.q*it.v-it.d)*100)/100,pag:pn,tipo:o.tipo,prevData:o.prevData,prevHora:o.prevHora,cliente:o.cliente,sit:SIT[o.sit]||('Situação '+o.sit),obs:o.obs,cx:o.sit===12,conf:confOf(o),venda:vendaTxt(o)};
+      const g=grupoOf(it);if(!grupoOk(g,fg))continue;const sg=subOf(it,g);if(f.sub&&sg!==f.sub)continue;
+      const r={data:o.data,hora:o.hora,numero:o.numero,produto:it.p,grupo:g,sub:sg,key:catKey(it),qtd:it.q,un:it.u,preco:it.v,total:Math.round((it.q*it.v-it.d)*100)/100,pag:pn,tipo:o.tipo,prevData:o.prevData,prevHora:o.prevHora,cliente:o.cliente,sit:SIT[o.sit]||('Situação '+o.sit),obs:o.obs,cx:o.sit===12,conf:confOf(o),venda:vendaTxt(o)};
       if(q&&!(r.produto.toLowerCase().includes(q)||r.cliente.toLowerCase().includes(q)||String(r.numero)===q))continue;
       out.push(r);
     }
@@ -443,25 +464,25 @@ function linhas(peds,fg){
 }
 function porProduto(rows){
   const m=new Map();
-  for(const r of rows){if(r.cx)continue;const k=r.produto;let a=m.get(k);if(!a){a={produto:k,grupo:r.grupo,key:r.key,un:r.un,qtd:0,total:0,peds:new Set()};m.set(k,a)}a.qtd+=r.qtd;a.total+=r.total;a.peds.add(r.numero)}
-  return [...m.values()].map(a=>({produto:a.produto,grupo:a.grupo,key:a.key,un:a.un,qtd:Math.round(a.qtd*100)/100,total:Math.round(a.total*100)/100,pedidos:a.peds.size,medio:a.qtd?Math.round(a.total/a.qtd*100)/100:0}));
+  for(const r of rows){if(r.cx)continue;const k=r.produto;let a=m.get(k);if(!a){a={produto:k,grupo:r.grupo,sub:r.sub,key:r.key,un:r.un,qtd:0,total:0,peds:new Set()};m.set(k,a)}a.qtd+=r.qtd;a.total+=r.total;a.peds.add(r.numero)}
+  return [...m.values()].map(a=>({produto:a.produto,grupo:a.grupo,sub:a.sub,key:a.key,un:a.un,qtd:Math.round(a.qtd*100)/100,total:Math.round(a.total*100)/100,pedidos:a.peds.size,medio:a.qtd?Math.round(a.total/a.qtd*100)/100:0}));
 }
 
-const COLS_I=[['data','Data'],['hora','Hora'],['numero','Pedido','n'],['produto','Produto'],['grupo','Grupo'],['qtd','Qtd','n'],['preco','Preço un.','n'],['total','Total item','n'],['pag','Pagamento'],['venda','Venda / nota fiscal'],['tipo','Loja / entrega'],['prevData','Previsão entrega'],['prevHora','Horário entrega'],['cliente','Cliente'],['sit','Situação'],['obs','Observações']];
+const COLS_I=[['data','Data'],['hora','Hora'],['numero','Pedido','n'],['produto','Produto'],['grupo','Grupo'],['sub','Subgrupo'],['qtd','Qtd','n'],['preco','Preço un.','n'],['total','Total item','n'],['pag','Pagamento'],['venda','Venda / nota fiscal'],['tipo','Loja / entrega'],['prevData','Previsão entrega'],['prevHora','Horário entrega'],['cliente','Cliente'],['sit','Situação'],['obs','Observações']];
 function pacoteDe(nome){
   const m=String(nome||'').match(/-\s*(\d+)\s*(fatias|un\.?|unid\.?|unidades)?\s*$/i);
   if(!m){const u=String(nome||'').match(/\((\d+)\s*unidades?\)/i);return u?{n:+u[1],lab:+u[1]+' un.'}:{n:0,lab:'Avulso'}}
   const n=+m[1];if(m[2]&&/fatia/i.test(m[2]))return {n:1,lab:n+' fatias',f:n};
   return {n,lab:n+' un.'};
 }
-const COLS_E=[['produto','Produto'],['grupo','Grupo'],['pacote','Pacote'],['saldo','Em estoque','n'],['unidades','Unidades','n'],['vendido','Vendido no período','n'],['preco','Preço','n'],['valor','Valor em estoque','n']];
+const COLS_E=[['produto','Produto'],['grupo','Grupo'],['sub','Subgrupo'],['pacote','Pacote'],['saldo','Em estoque','n'],['unidades','Unidades','n'],['vendido','Vendido no período','n'],['preco','Preço','n'],['valor','Valor em estoque','n']];
 function estoqueRows(){
   const f=filtros(),q=f.q;
   const vend=new Map();for(const r of linhas(pedidosFiltrados()))if(!r.cx)vend.set(r.key,(vend.get(r.key)||0)+r.qtd);
   return ESTOQUE.map(e=>{const it={pid:e.id,p:e.nome,v:e.preco};const g=grupoOf(it);
     const pc=pacoteDe(e.nome);
-    return {produto:e.nome,grupo:g,key:catKey(it),pacote:pc.lab,pacN:pc.f||pc.n,unidades:pc.n>1?e.saldo*pc.n:e.saldo,saldo:e.saldo,vendido:Math.round((vend.get(catKey(it))||0)*100)/100,preco:e.preco,valor:Math.round(Math.max(0,e.saldo)*e.preco*100)/100}})
-   .filter(r=>grupoOk(r.grupo,f.grupo)&&(!q||r.produto.toLowerCase().includes(q))
+    return {produto:e.nome,grupo:g,sub:subOf(it,g),key:catKey(it),pacote:pc.lab,pacN:pc.f||pc.n,unidades:pc.n>1?e.saldo*pc.n:e.saldo,saldo:e.saldo,vendido:Math.round((vend.get(catKey(it))||0)*100)/100,preco:e.preco,valor:Math.round(Math.max(0,e.saldo)*e.preco*100)/100}})
+   .filter(r=>grupoOk(r.grupo,f.grupo)&&(!f.sub||r.sub===f.sub)&&(!q||r.produto.toLowerCase().includes(q))
      &&(!$('ePac').value||r.pacote===$('ePac').value)
      &&(!$('eSaldo').value||($('eSaldo').value==='pos'?r.saldo>0:r.saldo<=0)));
 }
@@ -470,14 +491,14 @@ function opcoesPacote(){
   const sel=$('ePac'),cur=sel.value,w='<option value="">Todos</option>'+labs.map(l=>'<option>'+esc(l)+'</option>').join('');
   if(sel.dataset.h!==w){sel.innerHTML=w;sel.dataset.h=w;sel.value=cur}
 }
-const COLS_P=[['produto','Produto'],['grupo','Grupo (pode trocar)'],['qtd','Unidades','n'],['total','Faturamento','n'],['pedidos','Pedidos','n'],['medio','Preço médio','n']];
+const COLS_P=[['produto','Produto'],['grupo','Grupo (pode trocar)'],['sub','Subgrupo'],['qtd','Unidades','n'],['total','Faturamento','n'],['pedidos','Pedidos','n'],['medio','Preço médio','n']];
 
 function cell(k,r){
   const v=r[k];
   if(k==='data'||k==='prevData')return '<td class="nw">'+esc(fmtD(v))+'</td>';
   if(k==='saldo')return '<td class="n"'+(v<=0?' style="color:var(--tom);font-weight:700"':'')+'>'+esc(num.format(v))+'</td>';
   if(k==='unidades')return '<td class="n">'+esc(num.format(v))+'</td>';
-  if(k==='pacote')return '<td class="nw">'+esc(v)+'</td>';
+  if(k==='pacote'||k==='sub')return '<td class="nw">'+esc(v)+'</td>';
   if(k==='vendido')return '<td class="n">'+esc(num.format(v))+'</td>';
   if(k==='preco'||k==='total'||k==='medio'||k==='valor')return '<td class="n">'+esc(brl.format(v))+'</td>';
   if(k==='qtd')return '<td class="n">'+esc(num.format(v))+(r.un&&view==='prod'?' <small>'+esc(r.un)+'</small>':'')+'</td>';
@@ -573,7 +594,7 @@ function render(){
   const pages=Math.max(1,Math.ceil(data.length/PG));if(page>=pages)page=pages-1;
   const slice=data.slice(page*PG,page*PG+PG);
   $('tb').tHead.innerHTML='<tr>'+cols.map(c=>'<th data-sort="'+c[0]+'" class="'+(c[2]||'')+(sortK===c[0]?(sortDir>0?' asc':' desc'):'')+'" scope="col">'+c[1]+'</th>').join('')+'</tr>';
-  $('tb').tBodies[0].innerHTML=slice.length?slice.map(r=>'<tr'+(r.cx?' class="cx"':'')+'>'+cols.map(c=>cell(c[0],r)).join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'" class="empty">'+(view==='estoque'?(ESTOQUE_ERRO?esc(ESTOQUE_ERRO):'Estoque ainda não carregado. Clique em “Atualizar agora”.'):orders.size?'Nada encontrado com estes filtros.':(syncing?'Buscando pedidos no Bling…':'Ainda não há pedidos salvos. Clique em “Atualizar agora”.'))+'</td></tr>';
+  $('tb').tBodies[0].innerHTML=slice.length?slice.map(r=>'<tr'+(r.cx?' class="cx"':'')+'>'+cols.map(c=>cell(c[0],r)).join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'" class="empty">'+(view==='estoque'?(ESTOQUE_ERRO?esc(ESTOQUE_ERRO):ESTOQUE.length?'Nada encontrado com estes filtros.':'Estoque ainda não carregado. Clique em “Atualizar agora”.'):orders.size?'Nada encontrado com estes filtros.':(syncing?'Buscando pedidos no Bling…':'Ainda não há pedidos salvos. Clique em “Atualizar agora”.'))+'</td></tr>';
   if(view==='estoque'&&ESTOQUE_EM&&!ESTOQUE_ERRO){$('pager').innerHTML='<span>Saldo do Bling em '+esc(quando(ESTOQUE_EM))+' (saldo virtual: físico menos o reservado em pedidos em aberto). '+data.length+' produto(s).</span>'}else
   $('pager').innerHTML=data.length>PG?'<span>'+(page*PG+1)+'–'+Math.min(data.length,page*PG+PG)+' de '+data.length+'</span><button type="button" class="ghost" id="pPrev"'+(page?'':' disabled')+'>Anterior</button><button type="button" class="ghost" id="pNext"'+(page<pages-1?'':' disabled')+'>Próxima</button>':(data.length?'<span>'+data.length+' linha(s)</span>':'');
 }
@@ -581,9 +602,9 @@ function render(){
 /* ---------- exportação ---------- */
 function exportRows(){
   const rows=sortRows(linhas(pedidosFiltrados()));
-  const itens=rows.map(r=>({'Data':fmtD(r.data),'Hora':r.hora,'Pedido':r.numero,'Produto':r.produto,'Grupo':r.grupo,'Quantidade':r.qtd,'Unidade':r.un,'Preço unitário':r.preco,'Total item':r.total,'Forma de pagamento':r.pag,'Venda confirmada':(r.conf==='nota'||r.conf==='dinheiro')?'Sim':'Não','Nota fiscal / situação':r.venda,'Loja / entrega':r.tipo,'Previsão entrega':fmtD(r.prevData),'Horário entrega':r.prevHora,'Cliente':r.cliente,'Situação':r.sit,'Observações':r.obs}));
-  const prods=porProduto(rows).sort((a,b)=>b.qtd-a.qtd).map(p=>({'Produto':p.produto,'Grupo':p.grupo,'Unidade':p.un,'Unidades vendidas':p.qtd,'Faturamento':p.total,'Pedidos':p.pedidos,'Preço médio':p.medio}));
-  const est=sortRows(estoqueRows()).map(e=>({'Produto':e.produto,'Grupo':e.grupo,'Pacote':e.pacote,'Em estoque':e.saldo,'Unidades':e.unidades,'Vendido no período':e.vendido,'Preço':e.preco,'Valor em estoque':e.valor}));
+  const itens=rows.map(r=>({'Data':fmtD(r.data),'Hora':r.hora,'Pedido':r.numero,'Produto':r.produto,'Grupo':r.grupo,'Subgrupo':r.sub,'Quantidade':r.qtd,'Unidade':r.un,'Preço unitário':r.preco,'Total item':r.total,'Forma de pagamento':r.pag,'Venda confirmada':(r.conf==='nota'||r.conf==='dinheiro')?'Sim':'Não','Nota fiscal / situação':r.venda,'Loja / entrega':r.tipo,'Previsão entrega':fmtD(r.prevData),'Horário entrega':r.prevHora,'Cliente':r.cliente,'Situação':r.sit,'Observações':r.obs}));
+  const prods=porProduto(rows).sort((a,b)=>b.qtd-a.qtd).map(p=>({'Produto':p.produto,'Grupo':p.grupo,'Subgrupo':p.sub,'Unidade':p.un,'Unidades vendidas':p.qtd,'Faturamento':p.total,'Pedidos':p.pedidos,'Preço médio':p.medio}));
+  const est=sortRows(estoqueRows()).map(e=>({'Produto':e.produto,'Grupo':e.grupo,'Subgrupo':e.sub,'Pacote':e.pacote,'Em estoque':e.saldo,'Unidades':e.unidades,'Vendido no período':e.vendido,'Preço':e.preco,'Valor em estoque':e.valor}));
   return {itens,prods,est};
 }
 function stamp(){const f=filtros();return (f.de||cfg.inicio)+'_a_'+(f.ate||hoje())}
@@ -618,9 +639,11 @@ $('csv').addEventListener('click',()=>{
 });
 
 /* ---------- eventos ---------- */
-for(const id of ['fAno','fMes','fDia','fGrupo','fDe','fAte','fPag','fTipo','fSit'])$(id).addEventListener('change',()=>{page=0;render()});
+for(const id of ['fAno','fMes','fDia','fDe','fAte','fPag','fTipo','fSit'])$(id).addEventListener('change',()=>{page=0;render()});
+$('fSub').addEventListener('change',()=>{page=0;render()});
+$('fGrupo').addEventListener('change',()=>{const c=$('fGrupo').value==='Congelados';$('fSubBox').hidden=!c;if(!c)$('fSub').value='';page=0;render()});
 let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>{page=0;render()},200)});
-$('limpar').addEventListener('click',()=>{$('fAno').value='';$('fMes').value='';$('fDia').value='';$('fGrupo').value='';wds.clear();for(const b of $('wds').querySelectorAll('button'))b.setAttribute('aria-pressed','false');$('fDe').value='';$('fAte').value='';$('fQ').value='';$('fPag').value='';$('fTipo').value='';$('fSit').value='ok';$('ePac').value='';$('eSaldo').value='';page=0;render()});
+$('limpar').addEventListener('click',()=>{$('fAno').value='';$('fMes').value='';$('fDia').value='';$('fGrupo').value='';$('fSub').value='';$('fSubBox').hidden=true;wds.clear();for(const b of $('wds').querySelectorAll('button'))b.setAttribute('aria-pressed','false');$('fDe').value='';$('fAte').value='';$('fQ').value='';$('fPag').value='';$('fTipo').value='';$('fSit').value='ok';$('ePac').value='';$('eSaldo').value='';page=0;render()});
 function setView(v){view=v;page=0;$('tabItens').setAttribute('aria-selected',v==='itens');$('tabProd').setAttribute('aria-selected',v==='prod');$('tabEst').setAttribute('aria-selected',v==='estoque');sortK=v==='itens'?'data':v==='prod'?'qtd':'produto';sortDir=v==='estoque'?1:-1;render()}
 $('tabItens').addEventListener('click',()=>setView('itens'));$('tabProd').addEventListener('click',()=>setView('prod'));$('tabEst').addEventListener('click',()=>setView('estoque'));
 for(const id of ['ePac','eSaldo'])$(id).addEventListener('change',()=>{page=0;render()});
