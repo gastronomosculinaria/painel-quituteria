@@ -219,6 +219,11 @@ td:nth-child(4){min-width:180px}
    <label>Venda<select id="fSit"><option value="ok">Confirmadas (nota ou dinheiro)</option><option value="pend">Sem nota, a conferir</option><option value="">Todas, menos canceladas</option><option value="cx">Canceladas</option></select></label>
   </div>
   <div class="wds" id="wds" role="group" aria-label="Dias da semana"><span>Dias da semana:</span></div>
+  <div class="filters" id="estFiltros" hidden style="margin-top:10px">
+   <label>Pacote (unidades)<select id="ePac"><option value="">Todos</option></select></label>
+   <label>Saldo<select id="eSaldo"><option value="">Todos</option><option value="pos">Com estoque</option><option value="zero">Zerado ou negativo</option></select></label>
+   <label>Ordenar por<select id="eOrd"><option value="produto">Nome do produto</option><option value="grupo">Grupo</option><option value="pacote">Pacote</option><option value="saldo">Menor estoque</option><option value="vendido">Mais vendido</option></select></label>
+  </div>
   <div class="bar2">
    <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tabItens" aria-selected="true">Itens vendidos</button>
@@ -443,13 +448,27 @@ function porProduto(rows){
 }
 
 const COLS_I=[['data','Data'],['hora','Hora'],['numero','Pedido','n'],['produto','Produto'],['grupo','Grupo'],['qtd','Qtd','n'],['preco','Preço un.','n'],['total','Total item','n'],['pag','Pagamento'],['venda','Venda / nota fiscal'],['tipo','Loja / entrega'],['prevData','Previsão entrega'],['prevHora','Horário entrega'],['cliente','Cliente'],['sit','Situação'],['obs','Observações']];
-const COLS_E=[['produto','Produto'],['grupo','Grupo'],['saldo','Em estoque','n'],['vendido','Vendido no período','n'],['preco','Preço','n'],['valor','Valor em estoque','n']];
+function pacoteDe(nome){
+  const m=String(nome||'').match(/-\s*(\d+)\s*(fatias|un\.?|unid\.?|unidades)?\s*$/i);
+  if(!m){const u=String(nome||'').match(/\((\d+)\s*unidades?\)/i);return u?{n:+u[1],lab:+u[1]+' un.'}:{n:0,lab:'Avulso'}}
+  const n=+m[1];if(m[2]&&/fatia/i.test(m[2]))return {n:1,lab:n+' fatias',f:n};
+  return {n,lab:n+' un.'};
+}
+const COLS_E=[['produto','Produto'],['grupo','Grupo'],['pacote','Pacote'],['saldo','Em estoque','n'],['unidades','Unidades','n'],['vendido','Vendido no período','n'],['preco','Preço','n'],['valor','Valor em estoque','n']];
 function estoqueRows(){
   const f=filtros(),q=f.q;
   const vend=new Map();for(const r of linhas(pedidosFiltrados()))if(!r.cx)vend.set(r.key,(vend.get(r.key)||0)+r.qtd);
   return ESTOQUE.map(e=>{const it={pid:e.id,p:e.nome,v:e.preco};const g=grupoOf(it);
-    return {produto:e.nome,grupo:g,key:catKey(it),saldo:e.saldo,vendido:Math.round((vend.get(catKey(it))||0)*100)/100,preco:e.preco,valor:Math.round(Math.max(0,e.saldo)*e.preco*100)/100}})
-   .filter(r=>grupoOk(r.grupo,f.grupo)&&(!q||r.produto.toLowerCase().includes(q)));
+    const pc=pacoteDe(e.nome);
+    return {produto:e.nome,grupo:g,key:catKey(it),pacote:pc.lab,pacN:pc.f||pc.n,unidades:pc.n>1?e.saldo*pc.n:e.saldo,saldo:e.saldo,vendido:Math.round((vend.get(catKey(it))||0)*100)/100,preco:e.preco,valor:Math.round(Math.max(0,e.saldo)*e.preco*100)/100}})
+   .filter(r=>grupoOk(r.grupo,f.grupo)&&(!q||r.produto.toLowerCase().includes(q))
+     &&(!$('ePac').value||r.pacote===$('ePac').value)
+     &&(!$('eSaldo').value||($('eSaldo').value==='pos'?r.saldo>0:r.saldo<=0)));
+}
+function opcoesPacote(){
+  const labs=[...new Set(ESTOQUE.map(e=>pacoteDe(e.nome).lab))].sort((a,b)=>(parseInt(a)||9999)-(parseInt(b)||9999)||a.localeCompare(b));
+  const sel=$('ePac'),cur=sel.value,w='<option value="">Todos</option>'+labs.map(l=>'<option>'+esc(l)+'</option>').join('');
+  if(sel.dataset.h!==w){sel.innerHTML=w;sel.dataset.h=w;sel.value=cur}
 }
 const COLS_P=[['produto','Produto'],['grupo','Grupo (pode trocar)'],['qtd','Unidades','n'],['total','Faturamento','n'],['pedidos','Pedidos','n'],['medio','Preço médio','n']];
 
@@ -457,6 +476,8 @@ function cell(k,r){
   const v=r[k];
   if(k==='data'||k==='prevData')return '<td class="nw">'+esc(fmtD(v))+'</td>';
   if(k==='saldo')return '<td class="n"'+(v<=0?' style="color:var(--tom);font-weight:700"':'')+'>'+esc(num.format(v))+'</td>';
+  if(k==='unidades')return '<td class="n">'+esc(num.format(v))+'</td>';
+  if(k==='pacote')return '<td class="nw">'+esc(v)+'</td>';
   if(k==='vendido')return '<td class="n">'+esc(num.format(v))+'</td>';
   if(k==='preco'||k==='total'||k==='medio'||k==='valor')return '<td class="n">'+esc(brl.format(v))+'</td>';
   if(k==='qtd')return '<td class="n">'+esc(num.format(v))+(r.un&&view==='prod'?' <small>'+esc(r.un)+'</small>':'')+'</td>';
@@ -474,6 +495,7 @@ function cell(k,r){
 function sortRows(rows){
   const k=sortK,d=sortDir;
   return rows.sort((a,b)=>{let x=a[k],y=b[k];
+    if(k==='pacote'){x=a.pacN||0;y=b.pacN||0}
     if(k==='data'){x=a.data+(a.hora||'')+String(a.numero).padStart(8,'0');y=b.data+(b.hora||'')+String(b.numero).padStart(8,'0')}
     if(typeof x==='number'&&typeof y==='number')return (x-y)*d;
     return String(x??'').localeCompare(String(y??''),'pt-BR',{numeric:true})*d});
@@ -543,6 +565,7 @@ function render(){
   const want='<option value="">Todas</option>'+nomes.map(n=>'<option>'+esc(n)+'</option>').join('');
   if(sel.dataset.h!==want){sel.innerHTML=want;sel.dataset.h=want;sel.value=cur}
   // tabela
+  $('estFiltros').hidden=view!=='estoque';if(view==='estoque')opcoesPacote();
   const cols=view==='itens'?COLS_I:view==='prod'?COLS_P:COLS_E;
   let data=view==='itens'?rows:view==='prod'?prods:estoqueRows();
   if(!cols.some(c=>c[0]===sortK)){sortK=view==='itens'?'data':view==='prod'?'qtd':'produto';sortDir=view==='estoque'?1:-1}
@@ -560,7 +583,7 @@ function exportRows(){
   const rows=sortRows(linhas(pedidosFiltrados()));
   const itens=rows.map(r=>({'Data':fmtD(r.data),'Hora':r.hora,'Pedido':r.numero,'Produto':r.produto,'Grupo':r.grupo,'Quantidade':r.qtd,'Unidade':r.un,'Preço unitário':r.preco,'Total item':r.total,'Forma de pagamento':r.pag,'Venda confirmada':(r.conf==='nota'||r.conf==='dinheiro')?'Sim':'Não','Nota fiscal / situação':r.venda,'Loja / entrega':r.tipo,'Previsão entrega':fmtD(r.prevData),'Horário entrega':r.prevHora,'Cliente':r.cliente,'Situação':r.sit,'Observações':r.obs}));
   const prods=porProduto(rows).sort((a,b)=>b.qtd-a.qtd).map(p=>({'Produto':p.produto,'Grupo':p.grupo,'Unidade':p.un,'Unidades vendidas':p.qtd,'Faturamento':p.total,'Pedidos':p.pedidos,'Preço médio':p.medio}));
-  const est=sortRows(estoqueRows()).map(e=>({'Produto':e.produto,'Grupo':e.grupo,'Em estoque':e.saldo,'Vendido no período':e.vendido,'Preço':e.preco,'Valor em estoque':e.valor}));
+  const est=sortRows(estoqueRows()).map(e=>({'Produto':e.produto,'Grupo':e.grupo,'Pacote':e.pacote,'Em estoque':e.saldo,'Unidades':e.unidades,'Vendido no período':e.vendido,'Preço':e.preco,'Valor em estoque':e.valor}));
   return {itens,prods,est};
 }
 function stamp(){const f=filtros();return (f.de||cfg.inicio)+'_a_'+(f.ate||hoje())}
@@ -573,6 +596,11 @@ $('xlsx').addEventListener('click',()=>{
   if(!window.XLSX){showMsg('A biblioteca do Excel não carregou. Use "Baixar CSV".');return}
   const {itens,prods,est}=exportRows();
   const wb=XLSX.utils.book_new();
+  if(view==='estoque'){
+    if(!est.length){showMsg('Nada para exportar com estes filtros.');return}
+    const s3=XLSX.utils.json_to_sheet(est);s3['!autofilter']={ref:s3['!ref']||'A1'};s3['!cols']=[40,20,12,12,12,16,12,16].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,s3,'Estoque');
+    save('estoque_quituteria_'+hoje()+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),$('xlsx'));return;
+  }
   const s1=XLSX.utils.json_to_sheet(itens);s1['!autofilter']={ref:s1['!ref']||'A1'};s1['!cols']=[10,6,8,40,20,10,8,12,12,18,10,24,12,14,12,24,12,50].map(w=>({wch:w}));
   const s2=XLSX.utils.json_to_sheet(prods);s2['!autofilter']={ref:s2['!ref']||'A1'};s2['!cols']=[40,20,8,16,14,10,12].map(w=>({wch:w}));
   XLSX.utils.book_append_sheet(wb,s1,'Itens vendidos');XLSX.utils.book_append_sheet(wb,s2,'Resumo por produto');
@@ -586,15 +614,17 @@ $('csv').addEventListener('click',()=>{
   const h=Object.keys(data[0]);
   const q=v=>{if(typeof v==='number')return String(v).replace('.',',');v=String(v??'');return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const txt='﻿'+[h.join(';'),...data.map(r=>h.map(k=>q(r[k])).join(';'))].join('\r\n');
-  save('vendas_quituteria_'+(view==='itens'?'itens':view==='prod'?'produtos':'estoque')+'_'+stamp()+'.csv',txt,$('csv'));
+  save((view==='estoque'?'estoque_quituteria_'+hoje():'vendas_quituteria_'+(view==='itens'?'itens':'produtos')+'_'+stamp())+'.csv',txt,$('csv'));
 });
 
 /* ---------- eventos ---------- */
 for(const id of ['fAno','fMes','fDia','fGrupo','fDe','fAte','fPag','fTipo','fSit'])$(id).addEventListener('change',()=>{page=0;render()});
 let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>{page=0;render()},200)});
-$('limpar').addEventListener('click',()=>{$('fAno').value='';$('fMes').value='';$('fDia').value='';$('fGrupo').value='';wds.clear();for(const b of $('wds').querySelectorAll('button'))b.setAttribute('aria-pressed','false');$('fDe').value='';$('fAte').value='';$('fQ').value='';$('fPag').value='';$('fTipo').value='';$('fSit').value='ok';page=0;render()});
+$('limpar').addEventListener('click',()=>{$('fAno').value='';$('fMes').value='';$('fDia').value='';$('fGrupo').value='';wds.clear();for(const b of $('wds').querySelectorAll('button'))b.setAttribute('aria-pressed','false');$('fDe').value='';$('fAte').value='';$('fQ').value='';$('fPag').value='';$('fTipo').value='';$('fSit').value='ok';$('ePac').value='';$('eSaldo').value='';page=0;render()});
 function setView(v){view=v;page=0;$('tabItens').setAttribute('aria-selected',v==='itens');$('tabProd').setAttribute('aria-selected',v==='prod');$('tabEst').setAttribute('aria-selected',v==='estoque');sortK=v==='itens'?'data':v==='prod'?'qtd':'produto';sortDir=v==='estoque'?1:-1;render()}
 $('tabItens').addEventListener('click',()=>setView('itens'));$('tabProd').addEventListener('click',()=>setView('prod'));$('tabEst').addEventListener('click',()=>setView('estoque'));
+for(const id of ['ePac','eSaldo'])$(id).addEventListener('change',()=>{page=0;render()});
+$('eOrd').addEventListener('change',()=>{sortK=$('eOrd').value;sortDir=(sortK==='vendido')?-1:1;page=0;render()});
 $('tb').addEventListener('click',e=>{const th=e.target.closest('th[data-sort]');if(!th)return;const k=th.dataset.sort;if(sortK===k)sortDir=-sortDir;else{sortK=k;sortDir=(k==='produto'||k==='cliente'||k==='pag'||k==='tipo'||k==='sit')?1:-1}render()});
 $('pager').addEventListener('click',e=>{if(e.target.id==='pPrev'&&page>0){page--;render()}if(e.target.id==='pNext'){page++;render()}});
 $('sync').addEventListener('click',()=>sync(false));
