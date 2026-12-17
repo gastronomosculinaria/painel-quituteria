@@ -126,6 +126,45 @@ details summary{cursor:pointer;min-height:32px}
 [data-master]{display:none}
 body.master [data-master]{display:block}
 body.master span[data-master],body.master button[data-master]{display:inline-flex}
+/* tamanho compacto */
+body{font-size:14px;line-height:1.45}
+.band{padding-block:clamp(12px,2vw,26px);padding-inline:max(3vw,12px)}
+header.band{padding-bottom:clamp(14px,2.2vw,30px)}
+.brand{font-size:13px}.sub{font-size:13px}
+h1{font-size:clamp(19px,2.4vw,28px);margin:6px 0 2px;max-width:none}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:12px}
+.kpi{padding:8px 12px;border-radius:10px}
+.kpi b{font-size:clamp(16px,1.8vw,22px)}.kpi span{font-size:12px}
+.hero{gap:12px;margin-top:12px}
+.panel{padding:10px 14px;border-radius:12px}.panel h2{font-size:13px;margin-bottom:8px}
+.rank{gap:4px}.rank li{font-size:12.5px}.rank .tr{height:6px}
+.days{height:120px}.days .d small{font-size:10px}
+.status,.quem{font-size:12.5px}
+button,select,input{font-size:14px}
+button{min-height:34px;padding:0 12px;border-radius:8px}
+select,input{min-height:34px;border-radius:8px;padding:0 8px}
+.quem button,.alerta button{min-height:30px}
+.filters{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px 10px}
+label{font-size:12px;gap:2px}
+.bar2{margin:12px 0 8px}
+.tabs{padding:3px;border-radius:10px}
+.wds{margin-top:8px;font-size:12.5px;gap:4px}.wds button{min-height:30px;padding:0 9px}
+table{font-size:12.5px}th,td{padding:5px 8px}
+td.obs{font-size:12px}.tag{font-size:11px;padding:1px 6px}
+td select{min-height:28px;font-size:12.5px}
+.alerta{margin-top:10px;padding:6px 12px;font-size:13px;border-radius:10px}
+.bt{margin-top:8px;font-size:13px}.msg{font-size:13px;padding:8px 12px}
+.note,details{font-size:12.5px}.pager{font-size:12.5px}
+#login h1{font-size:22px}#login input{font-size:16px}
+@media(max-width:600px){
+ body{font-size:13px}h1{font-size:18px}.kpi b{font-size:17px}.days{height:100px}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .kpi:last-child{grid-column:1/-1}
+ .top{gap:6px}
+}
+td:nth-child(4){min-width:180px}
+/* no celular, campo com fonte menor que 16px faz o iPhone dar zoom ao tocar */
+@media(pointer:coarse){select,input{font-size:16px}}
 </style>
 </head>
 <body>
