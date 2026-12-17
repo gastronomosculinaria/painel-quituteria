@@ -511,7 +511,7 @@ function render(){
   // por dia (ou por mês quando o período é longo)
   const byDay=new Map();for(const r of okRows)byDay.set(r.data,(byDay.get(r.data)||0)+r.total);
   const datas=[...orders.keys()].length?[...orders.values()].map(o=>o.data).sort():[cfg.inicio];
-  let d0=f.de||(f.ano?(f.ano+'-'+(f.mes||'01')+'-01'):(f.mes?(hoje().slice(0,4)+'-'+f.mes+'-01'):datas[0]));
+  let d0=f.de||(f.ano?(f.ano+'-'+(f.mes||'01')+'-01'):(f.mes?(hoje().slice(0,4)+'-'+f.mes+'-01'):(datas[0]<cfg.inicio?datas[0]:cfg.inicio).slice(0,7)+'-01'));
   let d1=f.ate||(f.ano?(f.mes?(f.ano+'-'+f.mes+'-'+pad(new Date(+f.ano,+f.mes,0).getDate())):f.ano+'-12-31'):(f.mes?(hoje().slice(0,4)+'-'+f.mes+'-'+pad(new Date(+hoje().slice(0,4),+f.mes,0).getDate())):hoje()));
   if(d1>hoje())d1=hoje();if(d0<cfg.inicio&&!f.de)d0=datas[0]<cfg.inicio?datas[0]:cfg.inicio;if(d0>d1)d0=d1;
   let ds=[];for(let d=d0,i=0;d<=d1&&i<4000;d=addDays(d,1),i++)if(dataOk(d,f))ds.push(d);
