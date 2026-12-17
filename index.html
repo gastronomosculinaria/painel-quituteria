@@ -214,7 +214,7 @@ td:nth-child(4){min-width:180px}
    <label>De<input type="date" id="fDe"></label>
    <label>Até<input type="date" id="fAte"></label>
    <label>Grupo de produtos<select id="fGrupo"><option value="">Todos, sem Brasil Tropical</option><option>Congelados</option><option>Cafeteria</option><option>Eventos / por unidade</option><option>Brasil Tropical</option><option>A classificar</option><option value="*">Tudo, com Brasil Tropical</option></select></label>
-   <label id="fSubBox" hidden>Subgrupo (congelados)<select id="fSub"><option value="">Todos os congelados</option><option>Mini Pães</option><option>Mini Croissants</option><option>Mini Bolos</option><option>Mini Pastéis de Forno</option><option>Mini Quiches</option><option>Quiches Individuais</option><option>Folhadinhos</option><option>Empadinhas</option><option>Salgadinhos Especiais</option><option>Joelho de Forno</option><option>Outros congelados</option></select></label>
+   <label id="fSubBox" hidden><span id="fSubLab">Subgrupo</span><select id="fSub"><option value="">Todos</option></select></label>
    <label>Buscar produto, cliente ou nº<input type="search" id="fQ" placeholder="ex.: quiche"></label>
    <label>Forma de pagamento<select id="fPag"><option value="">Todas</option></select></label>
    <label>Loja ou entrega<select id="fTipo"><option value="">Todos</option><option>Loja</option><option>Entrega</option><option>Retirada</option></select></label>
@@ -301,7 +301,22 @@ function grupoAuto(nome,preco){
   if(preco<=5)return 'Eventos / por unidade';
   return 'A classificar';
 }
-const SUBGRUPOS=['Mini Pães','Mini Croissants','Mini Bolos','Mini Pastéis de Forno','Mini Quiches','Quiches Individuais','Folhadinhos','Empadinhas','Salgadinhos Especiais','Joelho de Forno','Outros congelados'];
+const SUB_CONG=['Mini Pães','Mini Croissants','Mini Bolos','Mini Pastéis de Forno','Mini Quiches','Quiches Individuais','Folhadinhos','Empadinhas','Salgadinhos Especiais','Joelho de Forno','Outros congelados'];
+const SUB_CAF=['Bebidas Quentes','Bebidas Geladas','Pães & Sanduíches','Salgados','Bolos & Cucas','Tortas & Sobremesas','Para Acompanhar','Outros cafeteria'];
+const SUBGRUPOS=SUB_CONG.concat(SUB_CAF);
+const SUBS_DE={'Congelados':SUB_CONG,'Cafeteria':SUB_CAF};
+// subgrupos da cafeteria, como no cardápio da Quituteria café
+function subCafeteria(nome){
+  const n=(nome||'').toLowerCase().trim();
+  if(/^(adicional|complemento|creme)|trio|ovo mexido/.test(n))return 'Para Acompanhar';
+  if(/cuca|bolo/.test(n))return 'Bolos & Cucas';
+  if(/torta|brownie|rabanada|sobremesa/.test(n))return 'Tortas & Sobremesas';
+  if(/p[ãa]o de queijo|empad|folhad|quiche|festival|pizza/.test(n))return 'Salgados';
+  if(/sandu|queijo quente|misto|ciabatta|croque|croissant|p[ãa]o/.test(n))return 'Pães & Sanduíches';
+  if(/[áa]gua|refrigerante|coca|guaran|mat+e gelado|suco/.test(n))return 'Bebidas Geladas';
+  if(/caf[ée]|cap+uc+ino|chocolate quente|(^|\s)ch[áa](\s|$)|pingado|expresso/.test(n))return 'Bebidas Quentes';
+  return 'Outros cafeteria';
+}
 // subgrupos dos congelados, como no cardápio da Quituteria
 function subgrupoAuto(nome){
   const n=(nome||'').toLowerCase();
@@ -319,8 +334,11 @@ function subgrupoAuto(nome){
 }
 const grupoBase=it=>cats[catKey(it)]||grupoAuto(it.p,it.v);
 // produto do cardápio de congelados que caiu em "A classificar" vai para Congelados
-const grupoOf=it=>{const g=grupoBase(it);return g==='A classificar'&&!cats[catKey(it)]&&subgrupoAuto(it.p)!=='Outros congelados'?'Congelados':g};
-const subOf=(it,g)=>(g||grupoOf(it))==='Congelados'?subgrupoAuto(it.p):'';
+const grupoOf=it=>{const g=grupoBase(it);if(g!=='A classificar'||cats[catKey(it)])return g;
+  if(subgrupoAuto(it.p)!=='Outros congelados')return 'Congelados';
+  if(/^(bebidas|para acompanhar)/i.test(subCafeteria(it.p)))return 'Cafeteria';
+  return g};
+const subOf=(it,g)=>{g=g||grupoOf(it);return g==='Congelados'?subgrupoAuto(it.p):g==='Cafeteria'?subCafeteria(it.p):''};
 const $=id=>document.getElementById(id);
 const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const num=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2});
@@ -425,7 +443,7 @@ $('bConectar').addEventListener('click',async()=>{
 });
 
 /* ---------- filtros e linhas ---------- */
-function filtros(){return {ano:$('fAno').value,mes:$('fMes').value,dia:$('fDia').value,grupo:$('fGrupo').value,sub:$('fGrupo').value==='Congelados'?$('fSub').value:'',de:$('fDe').value,ate:$('fAte').value,q:$('fQ').value.trim().toLowerCase(),pag:$('fPag').value,tipo:$('fTipo').value,sit:$('fSit').value}}
+function filtros(){return {ano:$('fAno').value,mes:$('fMes').value,dia:$('fDia').value,grupo:$('fGrupo').value,sub:SUBS_DE[$('fGrupo').value]?$('fSub').value:'',de:$('fDe').value,ate:$('fAte').value,q:$('fQ').value.trim().toLowerCase(),pag:$('fPag').value,tipo:$('fTipo').value,sit:$('fSit').value}}
 function pagNome(o){return o.formas&&o.formas.length?o.formas.map(f=>formas[f]||('Forma '+f)).join(' + '):''}
 function dataOk(d,f){
   if(f.de&&d<f.de)return false;if(f.ate&&d>f.ate)return false;
@@ -692,7 +710,8 @@ $('csv').addEventListener('click',()=>{
 /* ---------- eventos ---------- */
 for(const id of ['fAno','fMes','fDia','fDe','fAte','fPag','fTipo','fSit'])$(id).addEventListener('change',()=>{page=0;render()});
 $('fSub').addEventListener('change',()=>{page=0;render()});
-$('fGrupo').addEventListener('change',()=>{const c=$('fGrupo').value==='Congelados';$('fSubBox').hidden=!c;if(!c)$('fSub').value='';page=0;render()});
+$('fGrupo').addEventListener('change',()=>{const g=$('fGrupo').value,l=SUBS_DE[g];$('fSubBox').hidden=!l;
+  $('fSub').innerHTML='<option value="">Todos</option>'+(l||[]).map(s=>'<option>'+esc(s)+'</option>').join('');$('fSubLab').textContent='Subgrupo ('+String(g).toLowerCase()+')';page=0;render()});
 let qt;$('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(()=>{page=0;render()},200)});
 $('limpar').addEventListener('click',()=>{$('fAno').value='';$('fMes').value='';$('fDia').value='';$('fGrupo').value='';$('fSub').value='';$('fSubBox').hidden=true;wds.clear();for(const b of $('wds').querySelectorAll('button'))b.setAttribute('aria-pressed','false');$('fDe').value='';$('fAte').value='';$('fQ').value='';$('fPag').value='';$('fTipo').value='';$('fSit').value='ok';$('ePac').value='';$('eSaldo').value='';page=0;render()});
 function setView(v){view=v;page=0;$('tabItens').setAttribute('aria-selected',v==='itens');$('tabProd').setAttribute('aria-selected',v==='prod');$('tabEst').setAttribute('aria-selected',v==='estoque');sortK=v==='itens'?'data':v==='prod'?'qtd':'produto';sortDir=v==='estoque'?1:-1;render()}
