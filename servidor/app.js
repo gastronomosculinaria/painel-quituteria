@@ -525,12 +525,20 @@ function abaV_(ss, nome) {
   return sh;
 }
 function dbV_() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), cache = {};
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), cache = {}, tz = ss.getSpreadsheetTimeZone() || 'America/Sao_Paulo';
+  // a planilha às vezes converte texto como 2026-01-01 em data; devolve sempre como texto aaaa-mm-dd
+  function celula(v) {
+    if (v instanceof Date) {
+      var h = Utilities.formatDate(v, tz, 'HH:mm:ss');
+      return Utilities.formatDate(v, tz, h === '00:00:00' ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm:ss');
+    }
+    return v == null ? '' : String(v);
+  }
   function ler(t) {
     if (cache[t]) return cache[t];
     var sh = abaV_(ss, t), cab = TABELAS_V[t], n = sh.getLastRow() - 1;
     var linhas = n > 0 ? sh.getRange(2, 1, n, cab.length).getValues() : [];
-    cache[t] = linhas.map(function (r, i) { var o = { _linha: i + 2 }; cab.forEach(function (c, j) { o[c] = r[j] == null ? '' : String(r[j]); }); return o; })
+    cache[t] = linhas.map(function (r, i) { var o = { _linha: i + 2 }; cab.forEach(function (c, j) { o[c] = celula(r[j]); }); return o; })
       .filter(function (o) { return o[cab[0]]; });
     return cache[t];
   }
@@ -538,11 +546,14 @@ function dbV_() {
   return {
     all: ler,
     esquecer: function (t) { delete cache[t]; },
-    insert: function (t, o) { abaV_(ss, t).appendRow(linhaDe(t, o)); delete cache[t]; },
+    insert: function (t, o) {
+      var sh = abaV_(ss, t), rg = sh.getRange(sh.getLastRow() + 1, 1, 1, TABELAS_V[t].length);
+      rg.setNumberFormat('@'); rg.setValues([linhaDe(t, o)]); delete cache[t];
+    },
     update: function (t, id, patch) {
       var o = ler(t).filter(function (x) { return x.id === id; })[0]; if (!o) return;
       Object.keys(patch).forEach(function (k) { o[k] = patch[k]; });
-      abaV_(ss, t).getRange(o._linha, 1, 1, TABELAS_V[t].length).setValues([linhaDe(t, o)]);
+      var rg = abaV_(ss, t).getRange(o._linha, 1, 1, TABELAS_V[t].length); rg.setNumberFormat('@'); rg.setValues([linhaDe(t, o)]);
     },
     removeWhere: function (t, fn) {
       var alvo = ler(t).filter(fn).map(function (o) { return o._linha; }).sort(function (a, b) { return b - a; });
@@ -550,7 +561,11 @@ function dbV_() {
     }
   };
 }
-function configV_(db) { var o = {}; db.all('config').forEach(function (x) { o[x.id] = x.valor; }); return o; }
+function configV_(db) {
+  var o = {}; db.all('config').forEach(function (x) { o[x.id] = x.valor; });
+  if (o.inicio && !/^\d{4}-\d{2}-\d{2}$/.test(o.inicio)) o.inicio = /^\d{4}-\d{2}-\d{2}/.test(o.inicio) ? o.inicio.slice(0, 10) : VENDAS_INICIO_PADRAO;
+  return o;
+}
 function setConfigV_(db, id, valor) {
   var x = db.all('config').filter(function (y) { return y.id === id; })[0];
   if (x) db.update('config', id, { valor: valor }); else db.insert('config', { id: id, valor: valor });
