@@ -166,6 +166,27 @@ td select{min-height:28px;font-size:12.5px}
 td:nth-child(4){min-width:180px}
 /* no celular, campo com fonte menor que 16px faz o iPhone dar zoom ao tocar */
 @media(pointer:coarse){select,input{font-size:16px}}
+/* celular: cada linha vira um cartão, sem arrastar para o lado */
+@media(max-width:700px){
+ #tabela.scroll{overflow:visible;border:0;background:transparent}
+ #tb thead{display:none}
+ #tb,#tb tbody{display:block}
+ #tb tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px}
+ #tb td{display:block;border:0;padding:0;font-size:12.5px;text-align:left;white-space:normal;max-width:none}
+ #tb td::before{content:attr(data-l);display:block;font-size:10.5px;color:var(--mut);line-height:1.2}
+ #tb td[data-v="0"]{display:none}
+ #tb td[data-k=produto]{grid-column:1/-1;order:-1;font-weight:700;font-size:13.5px;line-height:1.3}
+ #tb td[data-k=sit],#tb td[data-k=grupo]{display:none}
+ #tb td[data-k=obs]{font-size:11.5px;color:var(--mut)}
+ #tb td[data-k=produto]::before,#tb td.empty::before{display:none}
+ #tb td[data-k=obs],#tb td[data-k=cliente]{grid-column:1/-1}
+ #tb td[data-k=venda]{grid-column:span 2}
+ #tb td[data-k=total],#tb td[data-k=saldo],#tb td[data-k=qtd]{font-weight:700}
+ #tb td.empty{grid-column:1/-1}
+ #tb tr:has(td.empty){display:block}
+ #tb td[data-k=numero]{color:var(--mut)}
+ #tb td .tag{font-size:10.5px}
+}
 </style>
 </head>
 <body>
@@ -618,7 +639,7 @@ function render(){
   const pages=Math.max(1,Math.ceil(data.length/PG));if(page>=pages)page=pages-1;
   const slice=data.slice(page*PG,page*PG+PG);
   $('tb').tHead.innerHTML='<tr>'+cols.map(c=>'<th data-sort="'+c[0]+'" class="'+(c[2]||'')+(sortK===c[0]?(sortDir>0?' asc':' desc'):'')+'" scope="col">'+c[1]+'</th>').join('')+'</tr>';
-  $('tb').tBodies[0].innerHTML=slice.length?slice.map(r=>'<tr'+(r.cx?' class="cx"':'')+'>'+cols.map(c=>cell(c[0],r)).join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'" class="empty">'+(view==='estoque'?(ESTOQUE_ERRO?esc(ESTOQUE_ERRO):ESTOQUE.length?'Nada encontrado com estes filtros.':'Estoque ainda não carregado. Clique em “Atualizar agora”.'):orders.size?'Nada encontrado com estes filtros.':(syncing?'Buscando pedidos no Bling…':'Ainda não há pedidos salvos. Clique em “Atualizar agora”.'))+'</td></tr>';
+  $('tb').tBodies[0].innerHTML=slice.length?slice.map(r=>'<tr'+(r.cx?' class="cx"':'')+'>'+cols.map(c=>{const v=r[c[0]];return cell(c[0],r).replace('<td','<td data-k="'+c[0]+'" data-l="'+esc(c[1])+'"'+((v===''||v==null)?' data-v="0"':''))}).join('')+'</tr>').join(''):'<tr><td colspan="'+cols.length+'" class="empty">'+(view==='estoque'?(ESTOQUE_ERRO?esc(ESTOQUE_ERRO):ESTOQUE.length?'Nada encontrado com estes filtros.':'Estoque ainda não carregado. Clique em “Atualizar agora”.'):orders.size?'Nada encontrado com estes filtros.':(syncing?'Buscando pedidos no Bling…':'Ainda não há pedidos salvos. Clique em “Atualizar agora”.'))+'</td></tr>';
   if(view==='estoque'&&ESTOQUE_EM&&!ESTOQUE_ERRO){$('pager').innerHTML='<span>Saldo do Bling em '+esc(quando(ESTOQUE_EM))+' (saldo virtual: físico menos o reservado em pedidos em aberto). '+data.length+' produto(s).</span>'}else
   $('pager').innerHTML=data.length>PG?'<span>'+(page*PG+1)+'–'+Math.min(data.length,page*PG+PG)+' de '+data.length+'</span><button type="button" class="ghost" id="pPrev"'+(page?'':' disabled')+'>Anterior</button><button type="button" class="ghost" id="pNext"'+(page<pages-1?'':' disabled')+'>Próxima</button>':(data.length?'<span>'+data.length+' linha(s)</span>':'');
 }
